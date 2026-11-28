@@ -10,6 +10,7 @@ from datetime import datetime
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.core.file_handler import build_filename  # 单点实现，M2 起复用
 from app.database.entities import DownloadGroup, DownloadItem, DownloadTask
 from app.database.session import RepositoryError
 
@@ -31,12 +32,6 @@ class TaskCreate:
 def build_item_url(url_prefix: str, seq: int, ext: str) -> str:
     """拼接单页 URL：{prefix}{seq}.{ext}。"""
     return f"{url_prefix}{seq}.{ext}"
-
-
-def build_filename(seq: int, count: int) -> str:
-    """零填充文件名，位宽 = len(str(count))，同 main2.py。"""
-    width = len(str(count))
-    return f"{str(seq).zfill(width)}.jpg"
 
 
 class DownloadRepository:
