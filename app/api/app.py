@@ -7,6 +7,8 @@ from fastapi import FastAPI
 
 from app.api.download_api import router as download_router
 from app.api.errors import install_error_handlers
+from app.api.library_api import router as library_router
+from app.api.read_api import router as read_router
 from app.config import Config
 from app.database.session import (
     create_db_engine,
@@ -16,6 +18,8 @@ from app.database.session import (
     session_scope,
 )
 from app.scheduler.scheduler import SchedulerManager
+from app.services.library_service import LibraryService
+from app.services.read_service import ReadService
 from app.services.task_service import TaskService
 
 __version__ = "0.1.0"
@@ -33,6 +37,8 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     task_service = TaskService(config, session_factory)
     scheduler = SchedulerManager(config, task_service)
+    library_service = LibraryService(config, session_factory)
+    read_service = ReadService(session_factory)
 
     from contextlib import asynccontextmanager
 
@@ -45,10 +51,14 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.config = config
     app.state.task_service = task_service
     app.state.scheduler = scheduler
+    app.state.library_service = library_service
+    app.state.read_service = read_service
     app.state.start_time = time.monotonic()
 
     install_error_handlers(app)
     app.include_router(download_router)
+    app.include_router(library_router)
+    app.include_router(read_router)
 
     @app.get("/health")
     def health():
