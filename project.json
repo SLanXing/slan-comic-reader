@@ -1,0 +1,35 @@
+{
+  "schema_version": 3,
+  "id": "comic-reader",
+  "source_dir": "comic_reader",
+  "name": "漫画下载与阅读器",
+  "version": "0.1.0",
+  "enabled": true,
+  "kind": "service",
+  "display": {
+    "title": "漫画下载与阅读器",
+    "description": "记录列表驱动的漫画批量下载与在线阅读：批量下载、任务管理、书架阅读、ZIP 导入",
+    "icon": null
+  },
+  "access": { "mode": "path", "path": "/apps/comic-reader", "host": null },
+  "run": {
+    "adapter": "python-asgi",
+    "target": "app.main:app",
+    "requirements": "requirements.txt",
+    "startup_timeout_seconds": 30,
+    "stop_timeout_seconds": 10
+  },
+  "health": {
+    "mode": "http",
+    "path": "/health",
+    "timeout_seconds": 2,
+    "initial_grace_seconds": 10,
+    "failure_threshold": 3,
+    "max_interval_seconds": 86400
+  },
+  "lifecycle": "core",
+  "services": ["storage", "log"],
+  "storage": { "space": "project:comic-reader" },
+  "limits": { "max_rss_mb": null, "hard_max_rss_mb": null },
+  "build": null
+}
