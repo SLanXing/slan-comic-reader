@@ -1,0 +1,63 @@
+"""FastAPI 应用工厂。"""
+from __future__ import annotations
+
+import time
+
+from fastapi import FastAPI
+
+from app.api.download_api import router as download_router
+from app.api.errors import install_error_handlers
+from app.config import Config
+from app.database.session import (
+    create_db_engine,
+    init_db,
+    make_session_factory,
+    reset_active_to_waiting,
+    session_scope,
+)
+from app.scheduler.scheduler import SchedulerManager
+from app.services.task_service import TaskService
+
+__version__ = "0.1.0"
+
+
+def create_app(config: Config | None = None) -> FastAPI:
+    config = config or Config.load()
+    config.ensure_dirs()
+    engine = create_db_engine(config.db_path)
+    init_db(engine)
+    session_factory = make_session_factory(engine)
+    # 崩溃恢复：RUNNING/DOWNLOADING → WAITING
+    with session_scope(session_factory) as session:
+        reset_active_to_waiting(session)
+
+    task_service = TaskService(config, session_factory)
+    scheduler = SchedulerManager(config, task_service)
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        scheduler.shutdown()
+
+    app = FastAPI(title="slan-comic-reader", version=__version__, lifespan=lifespan)
+    app.state.config = config
+    app.state.task_service = task_service
+    app.state.scheduler = scheduler
+    app.state.start_time = time.monotonic()
+
+    install_error_handlers(app)
+    app.include_router(download_router)
+
+    @app.get("/health")
+    def health():
+        return {
+            "status": "ok",
+            "summary": "comic-reader service healthy",
+            "checks": [],
+            "version": __version__,
+            "uptime_seconds": time.monotonic() - app.state.start_time,
+        }
+
+    return app

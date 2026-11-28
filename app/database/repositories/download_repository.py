@@ -112,6 +112,8 @@ class DownloadRepository:
             group.status = "RUNNING"
         elif statuses == {"PAUSED"}:
             group.status = "PAUSED"
+        elif statuses == {"WAITING", "PENDING"} or statuses == {"WAITING"} or statuses == {"PENDING"}:
+            group.status = "WAITING"
         elif "FAILED" in statuses and not (statuses & {"RUNNING", "WAITING", "PENDING"}):
             group.status = "FAILED"
         elif statuses <= {"FINISHED", "PAUSED"}:
@@ -122,7 +124,7 @@ class DownloadRepository:
         return group
 
     def delete_group(self, group_id: int) -> None:
-        """级联删除；存在 RUNNING task 时抛 conflict。"""
+        """级联删除（ORM cascade）；存在 RUNNING task 时抛 conflict。"""
         group = self.get_group(group_id)
         running = self.session.scalar(
             select(func.count())
@@ -131,15 +133,7 @@ class DownloadRepository:
         )
         if running:
             raise RepositoryError("conflict", f"download_group {group_id} has RUNNING tasks")
-        self.session.execute(
-            delete(DownloadItem).where(
-                DownloadItem.task_id.in_(
-                    select(DownloadTask.id).where(DownloadTask.group_id == group_id)
-                )
-            )
-        )
-        self.session.execute(delete(DownloadTask).where(DownloadTask.group_id == group_id))
-        self.session.delete(group)
+        self.session.delete(group)  # cascade delete-orphan: task → item
         self.session.flush()
 
     # ---- task
