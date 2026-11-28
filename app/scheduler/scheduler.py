@@ -110,6 +110,14 @@ class SchedulerManager:
             finally:
                 downloader.close()
             self.task_service.refresh_group(group_id)
+            # 下载完成自动入库（幂等；失败不阻塞下载结果）
+            library_service = getattr(self, "library_service", None)
+            if library_service is not None:
+                try:
+                    if self.task_service.get_task(task_id).status == "FINISHED":
+                        library_service.ingest_task(task_id)
+                except Exception:
+                    pass
         finally:
             with self._lock:
                 self._running_tasks.discard(task_id)
