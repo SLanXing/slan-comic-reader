@@ -17,20 +17,22 @@
 <main>
   <div class="banner" id="banner"></div>
 
-  <!-- ===== 创建下载项 ===== -->
+  <!-- ===== 创建下载项（单集/合集两态） ===== -->
   <div class="form-block">
-    <h2>创建下载项（记录列表）</h2>
-    <p class="muted">每条记录 = 名称 + 数量 + 参考地址（形如 …/1.jpg），可选归属目录（如「漫画b」）。</p>
-    <div style="margin:10px 0">
-      <input type="text" id="group-name" placeholder="下载组名称，如 漫画b" style="max-width:320px">
+    <h2>创建下载项</h2>
+    <p class="muted">默认单集：名称 + 数量 + 参考地址（形如 …/1.jpg）。点「添加子集」切换为合集模式。</p>
+
+    <!-- 合集头部（仅合集模式显示） -->
+    <div id="collection-header" style="display:none; margin:10px 0">
+      <input type="text" id="collection-name" placeholder="合集名称（如 漫画b）" style="max-width:320px">
+      <button class="btn secondary small" id="btn-single-mode">回到单集</button>
     </div>
+
+    <!-- 输入行 -->
     <div id="record-rows"></div>
-    <div class="row-actions">
-      <button class="btn secondary small" id="btn-add-row">＋ 添加记录</button>
-      <button class="btn secondary small" id="btn-case1">示例：情况①（漫画a 200 张）</button>
-      <button class="btn secondary small" id="btn-case2">示例：情况②（漫画b 两集）</button>
-      <button class="btn" id="btn-create">创建下载</button>
-    </div>
+
+    <!-- 操作按钮 -->
+    <div class="row-actions" id="form-actions"></div>
   </div>
 
   <!-- ===== 下载项列表 ===== -->
@@ -72,57 +74,131 @@
 <script>
 const banner = document.getElementById("banner");
 
-/* ===== 创建表单 ===== */
-function recordRow(name = "", count = "", refUrl = "", parentDir = "") {
-  const div = document.createElement("div");
-  div.className = "record-row";
-  div.innerHTML = `
-    <input type="text" class="r-name" placeholder="名称（如 第一集）" value="${esc(name)}">
-    <input type="number" class="r-count" placeholder="数量" min="1" max="10000" value="${esc(count)}">
-    <input type="text" class="r-url" placeholder="参考地址 https://…/1.jpg" value="${esc(refUrl)}">
-    <input type="text" class="r-parent" placeholder="归属目录（可空）" value="${esc(parentDir)}">
-    <button class="btn danger small r-del">✕</button>`;
-  div.querySelector(".r-del").addEventListener("click", () => div.remove());
-  return div;
+/* ===== 创建表单：单集/合集两态 ===== */
+const form = { mode: "single", collectionName: "", rows: [{ name: "", count: "", url: "" }] };
+
+function rowHTML(row, index) {
+  const n = form.mode === "collection" ? (index + 1) : "";
+  const del = form.mode === "collection"
+    ? `<button class="btn danger small r-del" data-i="${index}">✕</button>`
+    : "";
+  return `
+    <input type="text" class="r-name" data-i="${index}" placeholder="名称${n}" value="${esc(row.name)}">
+    <input type="number" class="r-count" data-i="${index}" placeholder="数量${n}" min="1" max="10000" value="${esc(row.count)}">
+    <input type="text" class="r-url" data-i="${index}" placeholder="参考地址${n}" value="${esc(row.url)}">
+    ${del}`;
 }
 
-function addRow(...args) {
-  document.getElementById("record-rows").appendChild(recordRow(...args));
+function renderForm() {
+  const rowsEl = document.getElementById("record-rows");
+  rowsEl.innerHTML = form.rows.map((r, i) =>
+    `<div class="record-row">${rowHTML(r, i)}</div>`).join("");
+  document.getElementById("collection-header").style.display =
+    form.mode === "collection" ? "block" : "none";
+
+  // 按钮区：单集时「添加子集」跟在行内；合集时在行下方
+  const actions = document.getElementById("form-actions");
+  actions.innerHTML = `
+    <button class="btn secondary small" id="btn-add-sub">添加子集</button>
+    <button class="btn" id="btn-create">创建下载</button>
+    <button class="btn secondary small" id="btn-case1">示例：情况①（单集）</button>
+    <button class="btn secondary small" id="btn-case2">示例：情况②（合集）</button>`;
+
+  rowsEl.querySelectorAll("input").forEach((el) => {
+    el.addEventListener("input", () => {
+      const i = parseInt(el.dataset.i, 10);
+      if (el.classList.contains("r-name")) form.rows[i].name = el.value;
+      if (el.classList.contains("r-count")) form.rows[i].count = el.value;
+      if (el.classList.contains("r-url")) form.rows[i].url = el.value;
+    });
+  });
+  rowsEl.querySelectorAll(".r-del").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (form.rows.length <= 2) {
+        showBanner(banner, "合集至少需要 2 个子集，不能删除");
+        return;
+      }
+      form.rows.splice(parseInt(btn.dataset.i, 10), 1);
+      renderForm();
+    });
+  });
+
+  document.getElementById("btn-add-sub").addEventListener("click", () => {
+    if (form.mode === "single") {
+      form.mode = "collection";            // 切换合集：出现合集名称/回到单集
+    } else {
+      form.rows.push({ name: "", count: "", url: "" });  // 追加子集行
+    }
+    renderForm();
+  });
+  document.getElementById("btn-create").addEventListener("click", createGroup);
+  document.getElementById("btn-case1").addEventListener("click", () => {
+    form.mode = "single";
+    form.collectionName = "";
+    form.rows = [{ name: "漫画a", count: 200, url: "https://page.test.com/s/1001/1.jpg" }];
+    renderForm();
+  });
+  document.getElementById("btn-case2").addEventListener("click", () => {
+    form.mode = "collection";
+    form.collectionName = "漫画b";
+    form.rows = [
+      { name: "第一集", count: 130, url: "https://page.test.com/s/2001/1.webp" },
+      { name: "第二集", count: 130, url: "https://page.test.com/s/2002/1.jpg" },
+    ];
+    renderForm();
+    document.getElementById("collection-name").value = form.collectionName;
+  });
 }
 
-document.getElementById("btn-add-row").addEventListener("click", () => addRow());
-document.getElementById("btn-case1").addEventListener("click", () => {
-  document.getElementById("group-name").value = "漫画a";
-  document.getElementById("record-rows").innerHTML = "";
-  addRow("漫画a", 200, "https://page.test.com/s/1001/1.jpg", "");
-});
-document.getElementById("btn-case2").addEventListener("click", () => {
-  document.getElementById("group-name").value = "漫画b";
-  document.getElementById("record-rows").innerHTML = "";
-  addRow("第一集", 130, "https://page.test.com/s/2001/1.webp", "漫画b");
-  addRow("第二集", 130, "https://page.test.com/s/2002/1.jpg", "漫画b");
-});
+function validate() {
+  if (form.mode === "collection") {
+    form.collectionName = document.getElementById("collection-name").value.trim();
+    if (!form.collectionName) { showBanner(banner, "请填写合集名称"); return false; }
+    if (form.rows.length < 2) { showBanner(banner, "合集子集数量必须大于 1"); return false; }
+  }
+  for (const r of form.rows) {
+    if (!r.name.trim()) { showBanner(banner, "请填写名称"); return false; }
+    const count = parseInt(r.count, 10);
+    if (!(count >= 1 && count <= 10000)) { showBanner(banner, "数量须在 1–10000"); return false; }
+    if (!r.url.trim()) { showBanner(banner, "请填写参考地址"); return false; }
+  }
+  return true;
+}
 
-document.getElementById("btn-create").addEventListener("click", async () => {
-  const rows = [...document.querySelectorAll("#record-rows .record-row")];
-  const records = rows.map((r) => ({
-    name: r.querySelector(".r-name").value.trim(),
-    count: parseInt(r.querySelector(".r-count").value, 10),
-    ref_url: r.querySelector(".r-url").value.trim(),
-    parent_dir: r.querySelector(".r-parent").value.trim(),
-  }));
+function toPayload() {
+  if (form.mode === "single") {
+    const r = form.rows[0];
+    return {
+      name: r.name.trim(),
+      records: [{ name: r.name.trim(), count: parseInt(r.count, 10), ref_url: r.url.trim(), parent_dir: "" }],
+    };
+  }
+  return {
+    name: form.collectionName,
+    records: form.rows.map((r) => ({
+      name: r.name.trim(),
+      count: parseInt(r.count, 10),
+      ref_url: r.url.trim(),
+      parent_dir: form.collectionName,   // 合集名称即目标目录
+    })),
+  };
+}
+
+async function createGroup() {
+  if (!validate()) return;
   try {
     await fetchJSON("./api/download/groups", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: document.getElementById("group-name").value.trim(), records }),
+      body: JSON.stringify(toPayload()),
     });
     hideBanner(banner);
     loadGroups();
+    loadRecords();
   } catch (err) {
     showBanner(banner, "创建失败：" + err.message);
   }
-});
+}
 
 /* ===== 下载项列表 ===== */
 async function loadGroups() {
@@ -227,8 +303,19 @@ async function loadImports() {
   }
 }
 
+/* 静态按钮绑定（一次） */
+document.getElementById("btn-single-mode").addEventListener("click", () => {
+  form.mode = "single";
+  form.collectionName = "";
+  form.rows = [form.rows[0]];            // 回到单集：保留第一行
+  renderForm();
+});
+document.getElementById("collection-name").addEventListener("input", (e) => {
+  form.collectionName = e.target.value;
+});
+
 /* 初始化 */
-addRow();
+renderForm();
 loadGroups();
 loadRecords();
 loadImports();
