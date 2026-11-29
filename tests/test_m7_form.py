@@ -1,6 +1,7 @@
 """M7 功能测试：下载表单单集/合集流程。"""
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.app import create_app
@@ -125,3 +126,38 @@ def test_m7_07_example_buttons(tmp_path):
     assert "https://page.test.com/s/1001/1.jpg" in html
     assert "https://page.test.com/s/2001/1.webp" in html
     app.state.scheduler.shutdown()
+
+
+# ---------------------------------------------------------------- M7-08/09（修订：名称字符集）
+
+def test_m7_08_japanese_names_accepted(tmp_path):
+    """日文假名/汉字/全角符号（・（）、全角空格）均应作为名称合法。"""
+    from app.services.task_service import _check_safe_name
+
+    for name in ("ワンピース", "進撃の巨人", "鬼滅の刃・前編", "第一巻(前編)",
+                 "タイトル　スペース", "その着せ替え人形は恋をする"):
+        assert _check_safe_name(name, "name") == name
+
+    client, app = _client(tmp_path)
+    payload = {
+        "name": "鬼滅の刃・前編",
+        "records": [
+            {"name": "鬼滅の刃・前編", "count": 3,
+             "ref_url": "https://page.test.com/s/1001/1.jpg", "parent_dir": ""}
+        ],
+    }
+    resp = client.post("/api/download/groups", json=payload)
+    assert resp.status_code == 201
+    assert resp.json()["name"] == "鬼滅の刃・前編"
+    app.state.scheduler.shutdown()
+
+
+def test_m7_09_dangerous_names_still_rejected(tmp_path):
+    from app.database.session import RepositoryError
+    from app.services.task_service import _check_safe_name
+
+    for bad in ("../evil", "a/b", "a\\b", "C:evil", "x?y", 'a"b', "a*b", "a<b"):
+        with pytest.raises(RepositoryError):
+            _check_safe_name(bad, "name")
+    with pytest.raises(RepositoryError):
+        _check_safe_name("", "name")

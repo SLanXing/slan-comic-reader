@@ -1,7 +1,6 @@
 """下载域用例服务：状态流转唯一入口。"""
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -19,14 +18,23 @@ from app.database.repositories.download_repository import (
 )
 from app.database.session import RepositoryError, session_scope
 
-SAFE_NAME_RE = re.compile(r"^[\w一-鿿\- .]+$")
+# 禁止字符：路径分隔/穿越 + Windows 非法文件名字符 + 控制字符
+# 采用黑名单策略，日文假名、汉字、全角符号（・（）、全角空格等）均合法
+_FORBIDDEN_NAME_CHARS = set('/\\:*?"<>|')
 
 
 def _check_safe_name(value: str, field: str) -> str:
-    if not value or not SAFE_NAME_RE.match(value) or ".." in value:
+    if not value or not value.strip():
+        raise RepositoryError("bad_request", f"invalid {field}: empty")
+    if ".." in value:
         raise RepositoryError(
             "bad_request", f"invalid {field}: {value!r} (unsafe characters)"
         )
+    for ch in value:
+        if ch in _FORBIDDEN_NAME_CHARS or ord(ch) < 32:
+            raise RepositoryError(
+                "bad_request", f"invalid {field}: {value!r} (unsafe characters)"
+            )
     return value
 
 
