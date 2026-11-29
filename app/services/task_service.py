@@ -198,12 +198,12 @@ class TaskService:
         with session_scope(self.session_factory) as session:
             repo = DownloadRepository(session)
             group = repo.get_group(group_id)
-            if group.status not in ("PAUSED", "PENDING"):
+            if group.status not in ("PAUSED", "PENDING", "WAITING"):
                 raise RepositoryError(
                     "invalid_state", f"group {group_id} is {group.status}, cannot resume"
                 )
             for task in repo.list_tasks(group_id):
-                if task.status == "PAUSED":
+                if task.status in ("PAUSED", "WAITING", "PENDING"):
                     items = repo.get_items(task.id, status="WAITING")
                     repo.update_task(task.id, status="WAITING" if items else "FINISHED")
             return repo.update_group_stats(group_id)

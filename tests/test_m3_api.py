@@ -68,7 +68,7 @@ def test_m3_11_post_group_case1(client):
     assert resp.status_code == 201
     body = resp.json()
     assert body["name"] == "漫画a"
-    assert body["status"] == "WAITING"
+    assert body["status"] in ("WAITING", "RUNNING")  # 创建即派发（m7.2）
     assert len(body["tasks"]) == 1
     assert body["tasks"][0]["total_count"] == 200
 
@@ -85,8 +85,12 @@ def test_m3_12_post_group_case2(client):
 # ---------------------------------------------------------------- M3-13
 
 def test_m3_13_list_groups_paging_filter(client):
-    client.post("/api/download/groups", json=CASE1)
-    client.post("/api/download/groups", json=CASE2)
+    from app.services.task_service import RecordInput
+
+    # 服务层建组（不派发），保证状态稳定在 WAITING 供过滤断言
+    ts = client.app.state.task_service
+    for case in (CASE1, CASE2):
+        ts.create_group(case["name"], [RecordInput(**r) for r in case["records"]])
     resp = client.get("/api/download/groups", params={"limit": 1})
     body = resp.json()
     assert len(body["items"]) == 1
@@ -140,7 +144,14 @@ def test_m3_14b_delete_running_conflict(client, tmp_path):
 # ---------------------------------------------------------------- M3-15
 
 def test_m3_15_tasks_and_retry(client):
-    gid = client.post("/api/download/groups", json=CASE2).json()["group_id"]
+    from app.services.task_service import RecordInput
+
+    ts = client.app.state.task_service
+    group = ts.create_group(
+        CASE2["name"],
+        [RecordInput(**r) for r in CASE2["records"]],
+    )
+    gid = group.id
     tasks = client.get(f"/api/download/groups/{gid}/tasks").json()["items"]
     assert len(tasks) == 2
     tid = tasks[0]["task_id"]

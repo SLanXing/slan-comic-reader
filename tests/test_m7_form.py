@@ -161,3 +161,66 @@ def test_m7_09_dangerous_names_still_rejected(tmp_path):
             _check_safe_name(bad, "name")
     with pytest.raises(RepositoryError):
         _check_safe_name("", "name")
+
+
+# ---------------------------------------------------------------- M7-10/11（修订 m7.2：创建即调度）
+
+def test_m7_10_create_auto_dispatches(tmp_path):
+    """创建下载项后应自动开始下载，不停留在 WAITING。"""
+    import io
+
+    import httpx
+    from PIL import Image
+
+    from app.core.downloader import Downloader
+
+    client, app = _client(tmp_path)
+    config = app.state.config
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (5, 5, 5)).save(buf, format="JPEG")
+    app.state.task_service.downloader_factory = lambda: Downloader(
+        config, transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, content=buf.getvalue())
+        )
+    )
+    resp = client.post("/api/download/groups", json={
+        "name": "ワンピース",
+        "records": [{"name": "ワンピース", "count": 3,
+                     "ref_url": "https://page.test.com/s/1001/1.jpg", "parent_dir": ""}],
+    })
+    assert resp.status_code == 201
+    assert app.state.scheduler.wait_idle(30)
+    tasks = client.get(f"/api/download/groups/{resp.json()['group_id']}/tasks").json()["items"]
+    assert tasks[0]["status"] == "FINISHED"   # 自动跑完，而非卡在 WAITING
+    app.state.scheduler.shutdown()
+
+
+def test_m7_11_waiting_group_can_resume(tmp_path):
+    """存量卡 WAITING 的下载项可点「继续」补救（不再报 invalid_state，且能派发）。"""
+    import io
+
+    import httpx
+    from PIL import Image
+
+    from app.core.downloader import Downloader
+
+    client, app = _client(tmp_path)
+    config = app.state.config
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (5, 5, 5)).save(buf, format="JPEG")
+    app.state.task_service.downloader_factory = lambda: Downloader(
+        config, transport=httpx.MockTransport(
+            lambda r: httpx.Response(200, content=buf.getvalue())
+        )
+    )
+    # 绕过 API 直接建组，模拟“只创建未派发”的存量卡 WAITING 项
+    group = app.state.task_service.create_group(
+        "小集",
+        [RecordInput(name="小集", count=2,
+                     ref_url="https://page.test.com/s/1001/1.jpg", parent_dir="")],
+    )
+    assert group.status == "WAITING"
+    resp2 = client.post(f"/api/download/groups/{group.id}/resume")
+    assert resp2.status_code == 200  # 原缺陷：报 invalid_state 409
+    assert app.state.scheduler.wait_idle(30)
+    assert client.get(f"/api/download/groups/{group.id}").json()["status"] == "FINISHED"

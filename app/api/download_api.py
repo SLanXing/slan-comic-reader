@@ -88,6 +88,10 @@ def create_group(payload: dict, request: Request):
         for r in records_raw
     ]
     group = service.create_group(name, records)
+    # 创建即派发调度（否则任务停在 WAITING 无人执行）
+    scheduler = getattr(request.app.state, "scheduler", None)
+    if scheduler is not None:
+        scheduler.start_group(group.id)
     return group_dto(group, service.list_tasks(group.id))
 
 
