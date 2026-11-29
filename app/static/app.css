@@ -80,8 +80,17 @@ table.list th { color: var(--muted); font-weight: 500; background: var(--panel2)
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 16px; background: var(--panel); position: sticky; top: 0; z-index: 5;
 }
-.reader-stage { display: flex; justify-content: center; padding: 12px; }
-.reader-stage img { max-width: min(960px, 100%); height: auto; background: var(--panel2); border-radius: 6px; }
+.reader-stage {
+  display: flex; justify-content: center; padding: 12px;
+  min-height: calc(100vh - 150px); cursor: pointer;
+}
+.reader-stage img {
+  max-width: min(960px, 100%);
+  max-height: calc(100vh - 150px);   /* 单屏显示整张图：约束高度 */
+  width: auto; height: auto;
+  object-fit: contain;                /* 等比缩放不裁切 */
+  background: var(--panel2); border-radius: 6px;
+}
 .reader-nav { display: flex; gap: 10px; align-items: center; justify-content: center; padding: 14px; }
 .reader-nav input { width: 64px; padding: 6px; border-radius: 6px; border: 1px solid #3a4150; background: var(--panel2); color: var(--text); text-align: center; }
 

@@ -199,6 +199,12 @@ class LibraryService:
                 for p in lib.list_pages(chapter_id)
             ]
 
+    def get_chapter_info(self, chapter_id: int) -> dict:
+        """章节归属信息（work_id / chapter_name），供阅读页目录返回与标题用。"""
+        with session_scope(self.session_factory) as session:
+            chapter = LibraryRepository(session).get_chapter(chapter_id)
+            return {"work_id": chapter.work_id, "chapter_name": chapter.name}
+
     def resolve_page(self, file_id: str) -> Path:
         """file_id → 绝对路径；拒绝路径穿越。"""
         if not file_id or ".." in file_id or file_id.startswith(("/", "\\")):

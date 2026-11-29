@@ -63,7 +63,13 @@ def get_work(work_id: int, request: Request):
 
 @router.get("/chapters/{chapter_id}/pages")
 def list_pages(chapter_id: int, request: Request):
-    return {"items": _service(request).list_pages(chapter_id)}
+    service = _service(request)
+    info = service.get_chapter_info(chapter_id)
+    return {
+        "items": service.list_pages(chapter_id),
+        "work_id": info["work_id"],
+        "chapter_name": info["chapter_name"],
+    }
 
 
 @router.get("/pages/{file_id:path}/thumb")
