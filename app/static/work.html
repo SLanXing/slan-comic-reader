@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>作品详情 · slan-comic-reader</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="site">
+  <h1>📚 slan-comic-reader</h1>
+  <nav>
+    <a href="index.html">书架</a>
+    <a href="download.html">下载管理</a>
+  </nav>
+</header>
+<main>
+  <div class="banner" id="banner"></div>
+
+  <div class="section-title">
+    <h2 id="work-title">作品详情</h2>
+    <div>
+      <button class="btn danger small" id="btn-delete-work">删除作品</button>
+      <a class="btn secondary small" href="index.html">返回书架</a>
+    </div>
+  </div>
+  <p class="muted" id="work-meta"></p>
+
+  <div id="chapter-list"></div>
+</main>
+
+<script src="api.js"></script>
+<script>
+const workId = queryParam("work_id");
+
+async function loadWork() {
+  try {
+    const w = await fetchJSON("./api/library/works/" + encodeURIComponent(workId));
+    document.getElementById("work-title").textContent = w.name;
+    document.getElementById("work-meta").textContent =
+      `${w.chapter_count} 章 · ${w.page_count} 页 · 来源 ${w.source}`;
+    const list = document.getElementById("chapter-list");
+    const chapters = w.chapters || [];
+    if (!chapters.length) {
+      list.innerHTML = '<p class="muted">暂无章节（章节为空时显示「暂无内容」）。</p>';
+      return;
+    }
+    list.innerHTML = chapters.map((c) => {
+      const cover = c.cover_url ? `<img src="${pageThumbURL(c.cover_url)}" alt="">` : `<img alt="">`;
+      const mark = c.is_finished
+        ? '<span class="badge ok">已读</span>'
+        : (c.last_page_seq ? `<span class="badge run">读到 P${c.last_page_seq}</span>` : "");
+      const target = c.last_page_seq
+        ? `reader.html?chapter_id=${c.chapter_id}&page=${c.last_page_seq}`
+        : `reader.html?chapter_id=${c.chapter_id}&page=1`;
+      return `<div class="chapter-row">
+        ${cover}
+        <div class="info">
+          <h3>${esc(c.name)} ${mark}</h3>
+          <p>${c.page_count} 页</p>
+        </div>
+        <a class="btn small" href="${target}">${c.last_page_seq ? "继续阅读" : "开始阅读"}</a>
+        <button class="btn danger small" data-chapter="${c.chapter_id}">删除章节</button>
+      </div>`;
+    }).join("");
+    list.querySelectorAll("button[data-chapter]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("确认删除该章节？")) return;
+        try {
+          await fetchJSON("./api/library/chapters/" + btn.dataset.chapter, { method: "DELETE" });
+          loadWork();
+        } catch (err) {
+          showBanner(document.getElementById("banner"), "删除失败：" + err.message);
+        }
+      });
+    });
+  } catch (err) {
+    showBanner(document.getElementById("banner"), "加载作品失败：" + err.message);
+  }
+}
+
+document.getElementById("btn-delete-work").addEventListener("click", async () => {
+  if (!confirm("确认删除整个作品？")) return;
+  try {
+    await fetchJSON("./api/library/works/" + encodeURIComponent(workId), { method: "DELETE" });
+    window.location.href = "index.html";
+  } catch (err) {
+    showBanner(document.getElementById("banner"), "删除失败：" + err.message);
+  }
+});
+
+loadWork();
+</script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>阅读 · slan-comic-reader</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="reader-top">
+  <a class="btn secondary small" id="btn-back">← 目录</a>
+  <strong id="reader-title">阅读</strong>
+  <span class="muted" id="reader-progress"></span>
+</div>
+
+<div class="banner" id="banner" style="margin:12px 24px 0"></div>
+
+<div class="reader-stage">
+  <img id="reader-img" alt="漫画页">
+</div>
+
+<div class="reader-nav">
+  <button class="btn secondary" id="btn-prev">← 上一页</button>
+  <input type="number" id="page-input" min="1" value="1">
+  <span class="muted" id="page-total">/ ?</span>
+  <button class="btn secondary" id="btn-next">下一页 →</button>
+</div>
+
+<script src="api.js"></script>
+<script>
+const chapterId = queryParam("chapter_id");
+let pages = [];
+let index = 0;
+let workId = null;
+let saveTimer = null;
+
+document.getElementById("btn-back").addEventListener("click", (e) => {
+  if (workId) { e.preventDefault(); window.location.href = "work.html?work_id=" + workId; }
+});
+
+async function init() {
+  try {
+    const body = await fetchJSON("./api/library/chapters/" + encodeURIComponent(chapterId) + "/pages");
+    pages = body.items || [];
+    if (!pages.length) {
+      document.getElementById("reader-title").textContent = "暂无内容";
+      return;
+    }
+    // 从服务端进度恢复位置
+    let start = parseInt(queryParam("page") || "1", 10);
+    try {
+      const prog = await fetchJSON("./api/read/progress/" + encodeURIComponent(chapterId));
+      if (!queryParam("page") && prog.last_page_seq) start = prog.last_page_seq;
+    } catch (e) { /* 无进度则忽略 */ }
+    try {
+      const cont = await fetchJSON("./api/read/continue");
+      if (cont && String(cont.chapter_id) === String(chapterId)) workId = cont.work_id;
+    } catch (e) { /* 忽略 */ }
+    document.getElementById("page-total").textContent = "/ " + pages.length;
+    document.getElementById("page-input").max = pages.length;
+    render(Math.min(Math.max(start, 1), pages.length));
+  } catch (err) {
+    showBanner(document.getElementById("banner"), "加载章节失败：" + err.message);
+  }
+}
+
+function render(i) {
+  index = i - 1;
+  const page = pages[index];
+  const img = document.getElementById("reader-img");
+  if (page.width && page.height) {
+    img.style.aspectRatio = page.width + "/" + page.height;
+  }
+  img.src = pageFileURL(page.file_id);
+  img.alt = "第 " + page.seq + " 页";
+  document.getElementById("reader-title").textContent =
+    "P" + page.seq + " / " + pages.length;
+  document.getElementById("page-input").value = page.seq;
+  document.getElementById("btn-prev").disabled = index <= 0;
+  document.getElementById("btn-next").disabled = index >= pages.length - 1;
+  // 预取前后各 1 页
+  [pages[index - 1], pages[index + 1]].forEach((p) => {
+    if (p) { const pre = new Image(); pre.src = pageFileURL(p.file_id); }
+  });
+  scheduleSave(page.seq);
+}
+
+function scheduleSave(seq) {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => saveProgress(seq), 2000); // 防抖 2s
+}
+
+async function saveProgress(seq) {
+  try {
+    await fetchJSON("./api/read/progress/" + encodeURIComponent(chapterId), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ last_page_seq: seq }),
+    });
+    document.getElementById("reader-progress").textContent = "已保存 P" + seq;
+  } catch (err) {
+    document.getElementById("reader-progress").textContent = "保存失败";
+  }
+}
+
+function forceSave() {
+  clearTimeout(saveTimer);
+  if (pages.length) saveProgress(pages[index].seq);
+}
+
+document.getElementById("btn-prev").addEventListener("click", () => {
+  if (index > 0) render(pages[index].seq - 1);
+});
+document.getElementById("btn-next").addEventListener("click", () => {
+  if (index < pages.length - 1) render(pages[index].seq + 1);
+});
+document.getElementById("page-input").addEventListener("change", (e) => {
+  const v = parseInt(e.target.value, 10);
+  if (v >= 1 && v <= pages.length) render(v);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft" && index > 0) render(pages[index].seq - 1);
+  if (e.key === "ArrowRight" && index < pages.length - 1) render(pages[index].seq + 1);
+});
+window.addEventListener("pagehide", forceSave);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") forceSave();
+});
+
+init();
+</script>
+</body>
+</html>

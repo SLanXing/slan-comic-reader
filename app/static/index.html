@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>书架 · slan-comic-reader</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="site">
+  <h1>📚 slan-comic-reader</h1>
+  <nav>
+    <a class="active" href="index.html">书架</a>
+    <a href="download.html">下载管理</a>
+  </nav>
+</header>
+<main>
+  <div class="banner" id="banner"></div>
+
+  <div class="section-title">
+    <h2>我的书架</h2>
+    <a class="btn secondary small" href="download.html">＋ 下载/导入漫画</a>
+  </div>
+
+  <div class="grid" id="work-grid"></div>
+  <p class="muted" id="empty-tip" style="display:none">还没有作品，去「下载管理」下载或导入漫画吧。</p>
+</main>
+
+<script src="api.js"></script>
+<script>
+async function loadWorks() {
+  const grid = document.getElementById("work-grid");
+  try {
+    const body = await fetchJSON("./api/library/works");
+    const works = body.items || [];
+    document.getElementById("empty-tip").style.display = works.length ? "none" : "block";
+    grid.innerHTML = works.map((w) => {
+      const cover = w.cover_url
+        ? `<img class="cover" src="${pageThumbURL(w.cover_url)}" alt="${esc(w.name)}">`
+        : `<div class="cover"></div>`;
+      const progress = w.progress
+        ? `<p class="progress">读到 ${esc(w.progress.chapter_name)} P${w.progress.last_page_seq}</p>
+           <a class="btn small" href="reader.html?chapter_id=${w.progress.chapter_id}&page=${w.progress.last_page_seq}">继续阅读</a>`
+        : `<p class="progress"></p>
+           <a class="btn secondary small" href="work.html?work_id=${w.work_id}">开始阅读</a>`;
+      return `<div class="card">
+        <a href="work.html?work_id=${w.work_id}">${cover}</a>
+        <div class="body">
+          <p class="title"><a href="work.html?work_id=${w.work_id}" style="color:inherit">${esc(w.name)}</a></p>
+          <p class="meta">${w.chapter_count} 章 · ${w.page_count} 页 · ${esc(w.source)}</p>
+          ${progress}
+        </div>
+      </div>`;
+    }).join("");
+  } catch (err) {
+    showBanner(document.getElementById("banner"), "加载书架失败：" + err.message);
+  }
+}
+loadWorks();
+</script>
+</body>
+</html>

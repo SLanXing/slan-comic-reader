@@ -76,4 +76,11 @@ def create_app(config: Config | None = None) -> FastAPI:
             "uptime_seconds": time.monotonic() - app.state.start_time,
         }
 
+    # 静态前端（注册在 API 之后，/api/*、/health 优先匹配）
+    from pathlib import Path
+    from fastapi.staticfiles import StaticFiles
+
+    static_dir = Path(__file__).resolve().parents[1] / "static"
+    app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
+
     return app

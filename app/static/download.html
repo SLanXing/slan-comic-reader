@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>下载管理 · slan-comic-reader</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="site">
+  <h1>📚 slan-comic-reader</h1>
+  <nav>
+    <a href="index.html">书架</a>
+    <a class="active" href="download.html">下载管理</a>
+  </nav>
+</header>
+<main>
+  <div class="banner" id="banner"></div>
+
+  <!-- ===== 创建下载项 ===== -->
+  <div class="form-block">
+    <h2>创建下载项（记录列表）</h2>
+    <p class="muted">每条记录 = 名称 + 数量 + 参考地址（形如 …/1.jpg），可选归属目录（如「漫画b」）。</p>
+    <div style="margin:10px 0">
+      <input type="text" id="group-name" placeholder="下载组名称，如 漫画b" style="max-width:320px">
+    </div>
+    <div id="record-rows"></div>
+    <div class="row-actions">
+      <button class="btn secondary small" id="btn-add-row">＋ 添加记录</button>
+      <button class="btn secondary small" id="btn-case1">示例：情况①（漫画a 200 张）</button>
+      <button class="btn secondary small" id="btn-case2">示例：情况②（漫画b 两集）</button>
+      <button class="btn" id="btn-create">创建下载</button>
+    </div>
+  </div>
+
+  <!-- ===== 下载项列表 ===== -->
+  <div class="section-title">
+    <h2>下载项</h2>
+    <button class="btn secondary small" id="btn-refresh">刷新</button>
+  </div>
+  <table class="list" id="group-list">
+    <thead><tr><th>名称</th><th>状态</th><th>任务</th><th>成功/失败</th><th>操作</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <!-- ===== 下载记录 ===== -->
+  <div class="section-title">
+    <h2>下载记录</h2>
+    <input type="text" id="record-keyword" placeholder="按名称筛选" style="max-width:200px">
+  </div>
+  <table class="list" id="history-list">
+    <thead><tr><th>名称</th><th>状态</th><th>完成任务</th><th>失败任务</th><th>时间</th></tr></thead>
+    <tbody></tbody>
+  </table>
+
+  <!-- ===== ZIP 导入 ===== -->
+  <div class="form-block" style="margin-top:26px">
+    <h2>上传内容（ZIP 导入）</h2>
+    <p class="muted">支持：根目录图片（单话）、单子目录、多子目录（多章节）三种结构；仅导入 jpg/png/webp/gif 图片。</p>
+    <div class="row-actions">
+      <input type="file" id="zip-file" accept=".zip">
+      <button class="btn" id="btn-upload">上传并导入</button>
+    </div>
+    <table class="list" style="margin-top:14px" id="import-list">
+      <thead><tr><th>文件</th><th>状态</th><th>页数</th><th>信息</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</main>
+
+<script src="api.js"></script>
+<script>
+const banner = document.getElementById("banner");
+
+/* ===== 创建表单 ===== */
+function recordRow(name = "", count = "", refUrl = "", parentDir = "") {
+  const div = document.createElement("div");
+  div.className = "record-row";
+  div.innerHTML = `
+    <input type="text" class="r-name" placeholder="名称（如 第一集）" value="${esc(name)}">
+    <input type="number" class="r-count" placeholder="数量" min="1" max="10000" value="${esc(count)}">
+    <input type="text" class="r-url" placeholder="参考地址 https://…/1.jpg" value="${esc(refUrl)}">
+    <input type="text" class="r-parent" placeholder="归属目录（可空）" value="${esc(parentDir)}">
+    <button class="btn danger small r-del">✕</button>`;
+  div.querySelector(".r-del").addEventListener("click", () => div.remove());
+  return div;
+}
+
+function addRow(...args) {
+  document.getElementById("record-rows").appendChild(recordRow(...args));
+}
+
+document.getElementById("btn-add-row").addEventListener("click", () => addRow());
+document.getElementById("btn-case1").addEventListener("click", () => {
+  document.getElementById("group-name").value = "漫画a";
+  document.getElementById("record-rows").innerHTML = "";
+  addRow("漫画a", 200, "https://page.test.com/s/1001/1.jpg", "");
+});
+document.getElementById("btn-case2").addEventListener("click", () => {
+  document.getElementById("group-name").value = "漫画b";
+  document.getElementById("record-rows").innerHTML = "";
+  addRow("第一集", 130, "https://page.test.com/s/2001/1.webp", "漫画b");
+  addRow("第二集", 130, "https://page.test.com/s/2002/1.jpg", "漫画b");
+});
+
+document.getElementById("btn-create").addEventListener("click", async () => {
+  const rows = [...document.querySelectorAll("#record-rows .record-row")];
+  const records = rows.map((r) => ({
+    name: r.querySelector(".r-name").value.trim(),
+    count: parseInt(r.querySelector(".r-count").value, 10),
+    ref_url: r.querySelector(".r-url").value.trim(),
+    parent_dir: r.querySelector(".r-parent").value.trim(),
+  }));
+  try {
+    await fetchJSON("./api/download/groups", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: document.getElementById("group-name").value.trim(), records }),
+    });
+    hideBanner(banner);
+    loadGroups();
+  } catch (err) {
+    showBanner(banner, "创建失败：" + err.message);
+  }
+});
+
+/* ===== 下载项列表 ===== */
+async function loadGroups() {
+  try {
+    const body = await fetchJSON("./api/download/groups");
+    const tbody = document.querySelector("#group-list tbody");
+    tbody.innerHTML = (body.items || []).map((g) => `
+      <tr>
+        <td>${esc(g.name)}</td>
+        <td>${statusBadge(g.status)}</td>
+        <td>${g.finished_task_count}/${g.total_task_count}</td>
+        <td>${g.finished_task_count} / ${g.failed_task_count}</td>
+        <td>
+          <button class="btn secondary small" data-act="pause" data-id="${g.group_id}">暂停</button>
+          <button class="btn secondary small" data-act="resume" data-id="${g.group_id}">继续</button>
+          <button class="btn small" data-act="retry" data-id="${g.group_id}">重试失败</button>
+          <button class="btn danger small" data-act="delete" data-id="${g.group_id}">删除</button>
+        </td>
+      </tr>`).join("");
+    tbody.querySelectorAll("button[data-act]").forEach((btn) => {
+      btn.addEventListener("click", () => groupAction(btn.dataset.act, btn.dataset.id));
+    });
+  } catch (err) {
+    showBanner(banner, "加载下载项失败：" + err.message);
+  }
+}
+
+async function groupAction(act, id) {
+  try {
+    if (act === "delete") {
+      if (!confirm("确认删除该下载项？（已下载文件保留）")) return;
+      await fetchJSON("./api/download/groups/" + id, { method: "DELETE" });
+    } else if (act === "pause") {
+      await fetchJSON("./api/download/groups/" + id + "/pause", { method: "POST" });
+    } else if (act === "resume") {
+      await fetchJSON("./api/download/groups/" + id + "/resume", { method: "POST" });
+    } else if (act === "retry") {
+      const tasks = await fetchJSON("./api/download/groups/" + id + "/tasks");
+      for (const t of tasks.items || []) {
+        if (t.status === "FAILED") {
+          await fetchJSON("./api/download/tasks/" + t.task_id + "/retry", { method: "POST" });
+        }
+      }
+    }
+    hideBanner(banner);
+    loadGroups();
+    loadRecords();
+  } catch (err) {
+    showBanner(banner, "操作失败：" + err.message);
+  }
+}
+
+document.getElementById("btn-refresh").addEventListener("click", () => { loadGroups(); loadRecords(); });
+
+/* ===== 下载记录 ===== */
+async function loadRecords() {
+  try {
+    const kw = document.getElementById("record-keyword").value.trim();
+    const qs = kw ? ("?keyword=" + encodeURIComponent(kw)) : "";
+    const body = await fetchJSON("./api/download/records" + qs);
+    document.querySelector("#history-list tbody").innerHTML = (body.items || []).map((r) => `
+      <tr>
+        <td>${esc(r.name)}</td>
+        <td>${statusBadge(r.status)}</td>
+        <td>${r.finished_task_count}/${r.total_task_count}</td>
+        <td>${r.failed_task_count}</td>
+        <td class="muted">${esc((r.create_time || "").replace("T", " ").slice(0, 19))}</td>
+      </tr>`).join("");
+  } catch (err) {
+    showBanner(banner, "加载记录失败：" + err.message);
+  }
+}
+document.getElementById("record-keyword").addEventListener("change", loadRecords);
+
+/* ===== ZIP 导入 ===== */
+document.getElementById("btn-upload").addEventListener("click", async () => {
+  const input = document.getElementById("zip-file");
+  if (!input.files.length) { showBanner(banner, "请先选择 .zip 文件"); return; }
+  const fd = new FormData();
+  fd.append("file", input.files[0]);
+  try {
+    await fetchJSON("./api/import/zip", { method: "POST", body: fd });
+    hideBanner(banner);
+    loadImports();
+  } catch (err) {
+    showBanner(banner, "导入失败：" + err.message);
+  }
+});
+
+async function loadImports() {
+  try {
+    const body = await fetchJSON("./api/import/records");
+    document.querySelector("#import-list tbody").innerHTML = (body.items || []).map((r) => `
+      <tr>
+        <td>${esc(r.filename)}</td>
+        <td>${statusBadge(r.status)}</td>
+        <td>${r.page_imported}/${r.page_total}</td>
+        <td class="muted">${esc(r.error_message || "")}</td>
+      </tr>`).join("");
+  } catch (err) {
+    showBanner(banner, "加载导入记录失败：" + err.message);
+  }
+}
+
+/* 初始化 */
+addRow();
+loadGroups();
+loadRecords();
+loadImports();
+setInterval(loadGroups, 5000);
+</script>
+</body>
+</html>
